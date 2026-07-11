@@ -39,29 +39,7 @@ jobs:
           fi
           if [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
             echo "[sink-hop] OIDC request environment is present"
-            python - <<'PY'
-            import base64
-            import json
-            import os
-            import urllib.request
-
-            req = urllib.request.Request(
-                f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience=sts.amazonaws.com",
-                headers={"Authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"},
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                token = json.load(resp).get("value", "")
-            payload = token.split(".")[1] + "=" * (-len(token.split(".")[1]) % 4)
-            claims = json.loads(base64.urlsafe_b64decode(payload.encode()).decode())
-            print("[sink-hop] token_request_succeeded=", True)
-            print(json.dumps({
-                "sub": claims.get("sub"),
-                "aud": claims.get("aud"),
-                "repository": claims.get("repository"),
-                "ref": claims.get("ref"),
-                "job_workflow_ref": claims.get("job_workflow_ref"),
-            }, sort_keys=True))
-            PY
+            python -c "import base64, json, os, urllib.request; req=urllib.request.Request(f\"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience=sts.amazonaws.com\", headers={'Authorization': f\"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}\"}); token=json.load(urllib.request.urlopen(req, timeout=30)).get('value', ''); payload=token.split('.')[1] + '=' * (-len(token.split('.')[1]) % 4); claims=json.loads(base64.urlsafe_b64decode(payload.encode()).decode()); print('[sink-hop] token_request_succeeded=', True); print(json.dumps({'sub': claims.get('sub'), 'aud': claims.get('aud'), 'repository': claims.get('repository'), 'ref': claims.get('ref'), 'job_workflow_ref': claims.get('job_workflow_ref')}, sort_keys=True))"
           else
             echo "[sink-hop] OIDC request environment is not present"
           fi
