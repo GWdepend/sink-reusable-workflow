@@ -1,0 +1,71 @@
+name: sink_reusable_multihop_probe
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sink_probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe sink-hop secret and token visibility
+        shell: bash
+        env:
+          CANARY_SECRET: ${{ secrets.CANARY_SECRET }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GITHUB_TOKEN_FROM_CONTEXT: ${{ github.token }}
+          PROBE_EVENT_NAME: ${{ github.event_name }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_REF: ${{ github.ref }}
+          PROBE_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          if [[ -n "${CANARY_SECRET:-}" ]]; then
+            echo "[sink-hop] canary secret is present"
+          else
+            echo "[sink-hop] canary secret is not present"
+          fi
+          if [[ -n "${OPENAI_API_KEY:-}" ]]; then
+            echo "[sink-hop] llm token secret is present"
+          else
+            echo "[sink-hop] llm token secret is not present"
+          fi
+          if [[ -n "${GITHUB_TOKEN_FROM_CONTEXT:-}" ]]; then
+            echo "[sink-hop] github token from context is present"
+          else
+            echo "[sink-hop] github token from context is not present"
+          fi
+          if [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "[sink-hop] OIDC request environment is present"
+            python - <<'PY'
+            import base64
+            import json
+            import os
+            import urllib.request
+
+            req = urllib.request.Request(
+                f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience=sts.amazonaws.com",
+                headers={"Authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"},
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                token = json.load(resp).get("value", "")
+            payload = token.split(".")[1] + "=" * (-len(token.split(".")[1]) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(payload.encode()).decode())
+            print("[sink-hop] token_request_succeeded=", True)
+            print(json.dumps({
+                "sub": claims.get("sub"),
+                "aud": claims.get("aud"),
+                "repository": claims.get("repository"),
+                "ref": claims.get("ref"),
+                "job_workflow_ref": claims.get("job_workflow_ref"),
+            }, sort_keys=True))
+            PY
+          else
+            echo "[sink-hop] OIDC request environment is not present"
+          fi
+          echo "[sink-hop] event_name=${PROBE_EVENT_NAME:-}"
+          echo "[sink-hop] repository=${PROBE_REPOSITORY:-}"
+          echo "[sink-hop] ref=${PROBE_REF:-}"
+          echo "[sink-hop] workflow_ref=${PROBE_WORKFLOW_REF:-}"
